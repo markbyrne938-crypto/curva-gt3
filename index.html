@@ -295,7 +295,7 @@ textarea{width:100%;box-sizing:border-box;background:#0f1114;color:var(--ink);bo
 @media (orientation:portrait){#radio{max-width:74vw;top:30%;font-size:13px}#spotL{left:4px}#spotR{right:4px}.spot{top:50%;height:52px;width:28px}}
 @media (orientation:landscape) and (max-height:520px){#radio{top:calc(max(8px,env(safe-area-inset-top)) + 72px);font-size:13px}}
 .tw[data-c] span::after{content:"";display:inline-block;width:4px;height:4px;margin-left:2px;border-radius:50%;background:#5fb4ff;vertical-align:middle}
-#podium{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;padding-bottom:max(20px,env(safe-area-inset-bottom));cursor:pointer}#podium small{color:#fff;opacity:.85;text-shadow:0 1px 4px #000}#podTxt{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}#podTxt span{background:rgba(16,18,21,.8);padding:7px 15px;border-radius:6px;font-weight:700}#podTxt b{color:var(--yellow);margin-right:4px}
+#podium{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;padding-bottom:max(20px,env(safe-area-inset-bottom));cursor:pointer}#rpSay:has(~ #podium:not([hidden])){display:none}#podium small{color:#fff;opacity:.85;text-shadow:0 1px 4px #000}#podTxt{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}#podTxt span{background:rgba(16,18,21,.8);padding:7px 15px;border-radius:6px;font-weight:700}#podTxt b{color:var(--yellow);margin-right:4px}
 #resTable small{color:var(--dim)}
 /* portrait: one thin row of numbers, then a small order board and map, so that the road is clear */
 @media (max-width:600px) and (orientation:portrait){

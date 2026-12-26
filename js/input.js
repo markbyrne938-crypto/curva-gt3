@@ -134,9 +134,8 @@ export class Input {
           if (v > 1) p.y0 = e.clientY + p.travel; else if (v < 0) p.y0 = e.clientY - p.travel * 0.12 / 0.88;
         }
       } else if (q) { p.pedal = q.name; p.value = q.value; } else p.value = 0;
-    } else if (p.kind === 'steer') {
-      const over = p.x - p.x0; if (Math.abs(over) > this.sens) { p.x0 = p.x - Math.sign(over) * this.sens; this.barAt(p); }
-    } else p.kind = this.sideAt(e.clientX);
+    } else if (p.kind === 'steer') { /* the bar stays where the thumb landed; past either end the wheel is simply at full lock */ }
+    else p.kind = this.sideAt(e.clientX);
   }
 
   up(e) {
@@ -152,7 +151,10 @@ export class Input {
     for (const p of this.ptrs.values()) {
       if (p.kind === 'pedal') { if (p.pedal === 'gas') gas = Math.max(gas, p.value); else brk = Math.max(brk, p.value); }
       if (p.kind === 'steer') {
-        const raw = Math.max(-1, Math.min(1, (p.x - p.x0) / this.sens)); this.raw = raw;
+        const dx = p.x - p.x0, W = this.pad.clientWidth || 1e4;
+        // close to the edge of the screen there is less room for the thumb, so full lock comes sooner on that side
+        const room = Math.max(20, Math.min(this.sens, (dx < 0 ? p.x0 : W - p.x0) - 6));
+        const raw = Math.max(-1, Math.min(1, dx / room)); this.raw = raw;
         analogSteer = this.shape(raw);
       }
       if (p.kind === 'left') { steerT -= 1; digital = true; }

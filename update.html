@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Curva GT3: update</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;font:18px/1.5 system-ui,sans-serif;background:#101215;color:#f4f4f1;padding:0 24px}a{color:#ffd21f}</style></head>
+<body><p id="t">Getting the newest version. Your progress stays.</p><p><a href="./">Open the game</a></p>
+<script>
+// fetches the newest version of the game, waits until it is in charge, then opens it
+(async () => {
+  const open = () => location.replace('./'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    if (!('serviceWorker' in navigator)) return open();
+    const r = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); await r.update();
+    for (let i = 0; i < 240 && (r.installing || r.waiting); i++) await wait(250);
+    await wait(500); open();
+  } catch (_) { document.getElementById('t').textContent = 'The newest version could not be fetched. Check your connection and open this page again.'; }
+})();
+</script></body></html>

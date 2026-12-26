@@ -769,7 +769,7 @@ export function buildWorld(scene, T, renderer, quality, env) {
       gc.push(sweep(T, r, [[gd, 5.2, 1], [gd, 4.75, 0]], 1 / 6), sweep(T, r, [[gd, 5.2, 0], [gb, 5.2, 1]], 1 / 6), sweep(T, r, [[gb, 9.4, 0], [gt, 9.4, 1]], 1 / 6), sweep(T, r, [[gt, 9.9, 1], [gt, 9.4, 0]], 1 / 6));
     }
     if (gf.length) { tx.garage.wrapS = T3.RepeatWrapping; scene.add(new T3.Mesh(mergeGeoms(gf), lam({ map: tx.garage, emissive: '#2a2c30', side: T3.DoubleSide }))); }
-    if (gc.length) scene.add(new T3.Mesh(mergeGeoms(gc), lam({ color: '#d4d6d3', side: T3.DoubleSide })));
+    if (gc.length) scene.add(new T3.Mesh(mergeGeoms(gc), lam({ color: '#8e9395', side: T3.DoubleSide })));
     if (gg.length) scene.add(new T3.Mesh(mergeGeoms(gg), lam({ map: tx.glazing, emissive: '#1a2430', side: T3.DoubleSide })));
     if (pw.length) scene.add(new T3.Mesh(mergeGeoms(pw), lam({ map: tx.concrete, side: T3.DoubleSide })));
     if (pf.length) scene.add(new T3.Mesh(mergeGeoms(pf), fenceMat));
@@ -937,7 +937,7 @@ export function buildWorld(scene, T, renderer, quality, env) {
         const lat = side * ((side > 0 ? T.wr[idx] : T.wl[idx]) + 3.2);
         const bx = T.x[idx] + T.nx[idx] * lat, by = T.y[idx] + T.ny[idx] * lat;
         const bg = new T3.PlaneGeometry(1.5, 1.5); bg.rotateY(Math.atan2(T.ty[idx], T.tx[idx]) - Math.PI / 2); bg.translate(bx, 1.6 + overLift(T, idx, lat), -by);
-        (boardGeo[dist] = boardGeo[dist] || []).push(bg);
+        (boardGeo[dist] = boardGeo[dist] || []).push(bg); (world.boardsAt = world.boardsAt || []).push([bx, by]);
         const pg = new T3.BoxGeometry(0.12, 1.0, 0.12); pg.translate(bx, 0.45 + overLift(T, idx, lat), -by); postGeo.push(pg);
       }
     }

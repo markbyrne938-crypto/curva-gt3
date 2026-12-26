@@ -542,7 +542,7 @@ function resize() {
   camera.aspect = w / h;
   camera.fov = w < h ? 78 : 58;
   camera.updateProjectionMatrix();
-  drawMiniBase();
+  drawMiniBase(); if (G.state === 'menu') requestAnimationFrame(drawMenuMap);
 }
 let needSize = false, sized = '', calm = 0;
 listen(window).addEventListener('resize', () => { needSize = true; }); // done with the next picture, so the screen is never blank in between
@@ -600,8 +600,13 @@ const com = new Commentator(eng, (k) => S[k]);
 const TVCAMS = (() => {
   const polys = [...survey.env.stands.map((o) => o.p), ...survey.env.blds.map((o) => o.p)];
   const inPoly = (p, x, y) => { let c = false; for (let a = 0, n = p.length / 2, b = n - 1; a < n; b = a++) { const xa = p[2 * a], ya = p[2 * a + 1], xb = p[2 * b], yb = p[2 * b + 1]; if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) c = !c; } return c; };
-  T.dirCams = buildCornerCams(T, (x, y) => polys.some((p) => inPoly(p, x, y)), world.sees);
-  return buildTVCams(T, (x, y) => polys.some((p) => inPoly(p, x, y)), world.sees);
+  // (a low camera must not have a braking board between itself and the car)
+  const boardHides = (x0, y0, x1, y1) => (world.boardsAt || []).some(([x, y]) => { const dx = x1 - x0, dy = y1 - y0, n = dx * dx + dy * dy, t = n ? ((x - x0) * dx + (y - y0) * dy) / n : 0; return t > 0 && t < 0.9 && Math.hypot(x0 + dx * t - x, y0 + dy * t - y) < 1.4; });
+  T.dirCams = buildCornerCams(T, (x, y) => polys.some((p) => inPoly(p, x, y)), (x0, y0, x1, y1) => world.sees(x0, y0, x1, y1) && !boardHides(x0, y0, x1, y1));
+// positions that turned out to have a stand, a bridge or a bank in front of them
+  const POOR = { monza: [520], imola: [750, 'Variante Alta'], spa: ['La Source', 'Start straight'], bathurst: [6040], lemans: [4200, 11330], nordschleife: [17770, 18460, 'Schmitz-Kurve', 'Hocheichen'] }[TRACK.id] || [];
+  T.dirCams = T.dirCams.filter((c) => !POOR.includes(c.name));
+  return buildTVCams(T, (x, y) => polys.some((p) => inPoly(p, x, y)), world.sees).filter((c) => !POOR.includes(Math.round(c.s)));
 })();
 let E0 = null; // the player's timing entry
 function toast(text, cls = '') {
@@ -887,7 +892,7 @@ function startSession(mode) {
 
 function showOnly(which) {
   if (which !== 'play' && which !== 'pause') $('coBar').hidden = true; else setTimeout(coBar, 0);
-  $('menu').hidden = which !== 'menu';
+  $('menu').hidden = which !== 'menu'; if (which === 'menu') drawMenuMap();
   $('hud').hidden = which !== 'play';
   $('touch').hidden = which !== 'play';
   $('pause').hidden = which !== 'pause';
@@ -959,6 +964,7 @@ function setCockpit(on) {
   // from inside, the shell's inner faces (roof, pillars) are hidden so the trim shows; the bonnet still shows
   const pm = playerMesh.mesh.userData.paint, side = on ? THREE.FrontSide : THREE.DoubleSide;
   if (pm && pm.side !== side) { pm.side = side; pm.needsUpdate = true; }
+  const dec = playerMesh.mesh.userData.dec; if (dec && dec.side !== side) { dec.side = side; dec.needsUpdate = true; } // (the windscreen banner is read from outside only)
   const near = on ? 0.06 : 0.5;
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
 }
@@ -1063,23 +1069,27 @@ function updateCamera(dt, x, y, h, v, mode, z = 0) {
   if (Math.abs(camera.fov - f) > 0.004) { camera.fov = f; camera.updateProjectionMatrix(); }
 }
 
-let tvCam = { t: 0, spot: null };
+// The picture behind the menu: the leader seen from the checked corner cameras, and from the air in between.
+const tvCam = { k: -2, t: 0, look: null, pos: null, fov: 0 };
 function attractCamera(dt) {
   camera.up.set(0, 1, 0); if (camera.near !== 0.5) { camera.near = 0.5; camera.updateProjectionMatrix(); }
   const a = ais[0]; if (!a) return;
-  tvCam.t -= dt;
-  if (!tvCam.spot || tvCam.t <= 0) {
-    // place a trackside camera ahead of the leader
-    const s = a.s + 120 + Math.random() * 80; const sp = sample(T, s);
-    const side = Math.random() < 0.5 ? -1 : 1; const off = side * ((side > 0 ? sp.wr : sp.wl) + 3.5);
-    tvCam.spot = new THREE.Vector3(sp.x + sp.nx * off, surfaceHeight(T, s, off) + 1.6 + Math.random() * 2.5, -(sp.y + sp.ny * off));
-    tvCam.t = 6;
+  const st = tvCam, D = T.dirCams || [], q = a.car._ip || { x: a.x, y: a.y, zV: a.car.z || 0, h: a.car.h }, car = new THREE.Vector3(q.x, q.zV + 0.8, -q.y), e = (k) => 1 - Math.exp(-k * dt);
+  const left = (c) => { const n = ((c.to - c.from) % T.L + T.L) % T.L, d = ((a.s - c.from) % T.L + T.L) % T.L; return d < n ? n - d : -1; };
+  st.t += dt;
+  let k = st.k;
+  if (k >= 0 ? left(D[k]) < 0 : k === -2 || st.t > 4) k = D.findIndex((c) => left(c) > 90); // (never a shot too short to look at)
+  if (k !== st.k) { st.k = k; st.t = 0; st.look = null; st.pos = null; st.fov = 0; }
+  if (!st.look) st.look = car.clone();
+  st.look.lerp(car, e(k >= 0 ? 11 : 6));
+  let fov = 34;
+  if (k >= 0) { const c = D[k].cam; camera.position.set(c.x, c.z, -c.y); fov = Math.max(6, Math.min(50, 2 * Math.atan(5.5 / camera.position.distanceTo(car)) * 180 / Math.PI * 1.7)); }
+  else {
+    const h = q.h || 0, want = car.clone().add(new THREE.Vector3(-24 * Math.cos(h) + 30 * Math.sin(h), 48, 24 * Math.sin(h) + 30 * Math.cos(h)));
+    if (!st.pos) st.pos = want.clone(); st.pos.lerp(want, e(1.6)); camera.position.copy(st.pos);
   }
-  camera.position.copy(tvCam.spot);
-  const q = a.car._ip || { x: a.x, y: a.y, zV: a.car.z || 0 };
-  camera.lookAt(q.x, q.zV + 0.8, -q.y);
-  if (camera.position.distanceTo(new THREE.Vector3(a.x, 0, -a.y)) > 230) tvCam.t = 0;
-  camera.fov = 26; camera.updateProjectionMatrix();
+  st.fov = st.fov ? st.fov + (fov - st.fov) * e(4) : fov;
+  camera.lookAt(st.look); if (Math.abs(camera.fov - st.fov) > 0.01) { camera.fov = st.fov; camera.updateProjectionMatrix(); }
 }
 
 // ---------- minimap ----------
@@ -1112,24 +1122,35 @@ function drawMini() {
 }
 
 // ---------- menu map ----------
+// Lettering, dots and line keep the same size on screen whatever the shape of the circuit; a name that would
+// run into another one, or out of the picture, goes to the other side of its corner or is left out.
 function drawMenuMap() {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < T.N; i++) { minX = Math.min(minX, T.x[i]); maxX = Math.max(maxX, T.x[i]); minY = Math.min(minY, T.y[i]); maxY = Math.max(maxY, T.y[i]); }
-  const W = 100, H = 100 * (maxY - minY) / (maxX - minX) * 0.75 + 10;
-  const sc = Math.min(58 / (maxX - minX), (H - 10) / (maxY - minY));
-  const tf = (x, y) => [24 + (x - minX) * sc, H - 5 - (y - minY) * sc];
-  let d = '';
-  for (let i = 0; i < T.N; i += 4) { const [px, py] = tf(T.x[i], T.y[i]); d += (i ? 'L' : 'M') + px.toFixed(1) + ' ' + py.toFixed(1); }
-  d += 'Z';
-  const labels = TRACK.mapLabels;
-  const lab = labels.map(([n, s, side]) => {
-    const i = Math.round(s / T.ds) % T.N; const [px, py] = tf(T.x[i], T.y[i]);
-    const anchor = side > 0 ? 'start' : 'end'; return `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="1.1" fill="#e10600"/><text x="${(px + side * 2.5).toFixed(1)}" y="${(py + 1.2).toFixed(1)}" text-anchor="${anchor}" style="font-size:4.2px;stroke-width:1px">${n}</text>`;
-  }).join('');
-  const [sx, sy] = tf(T.x[0], T.y[0]);
-  const svg = $('menuMap'); svg.setAttribute('viewBox', `0 0 ${W} ${H.toFixed(0)}`);
-  svg.innerHTML = `<path d="${d}" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="3.2" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/><rect x="${(sx - 2).toFixed(1)}" y="${(sy - 0.6).toFixed(1)}" width="4" height="1.2" fill="#e10600"/>${lab}`;
-  { const m = $('menuMap2'); m.setAttribute('viewBox', `6 2 92 ${(H - 4).toFixed(0)}`); m.innerHTML = svg.innerHTML; }
+  for (const id of ['menuMap', 'menuMap2']) {
+    const svg = $(id), W = svg.clientWidth; if (!W) continue;
+    const H = id === 'menuMap2' ? svg.clientHeight : Math.max(120, Math.min(W * 1.15, W * (maxY - minY) / (maxX - minX) * 0.7 + 24)); if (H < 40) continue;
+    const F = id === 'menuMap2' ? (H < 130 ? 10 : 11) : 12, padX = Math.min(W * 0.2, 72), sc = Math.min((W - 2 * padX) / (maxX - minX), (H - 20) / (maxY - minY));
+    const ox = (W - (maxX - minX) * sc) / 2, oy = (H - (maxY - minY) * sc) / 2, tf = (x, y) => [ox + (x - minX) * sc, H - oy - (y - minY) * sc];
+    let d = ''; const line = [];
+    for (let i = 0; i < T.N; i += 4) { const [px, py] = tf(T.x[i], T.y[i]); d += (i ? 'L' : 'M') + px.toFixed(1) + ' ' + py.toFixed(1); line.push([px, py]); }
+    d += 'Z';
+    const boxes = []; let lab = '';
+    for (const [n, s, side0] of TRACK.mapLabels) {
+      const i = Math.round(s / T.ds) % T.N, [px, py] = tf(T.x[i], T.y[i]), w = n.length * F * 0.53 + 2; let best = null;
+      lab += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.6" fill="#e10600"/>`;
+      for (const side of [side0 > 0 ? 1 : -1, side0 > 0 ? -1 : 1]) for (const dy of [0, -F * 0.7, F * 0.7]) {
+        const x0 = side > 0 ? px + 6 : px - 6 - w, b = [x0, py + dy - F * 0.55, x0 + w, py + dy + F * 0.55];
+        if (b[0] < -4 || b[2] > W + 4 || b[1] < 0 || b[3] > H || boxes.some((o) => b[0] < o[2] + 2 && b[2] > o[0] - 2 && b[1] < o[3] && b[3] > o[1])) continue;
+        let on = 0; for (const [x, y] of line) if (x > b[0] && x < b[2] && y > b[1] && y < b[3]) on++;
+        const cost = on + (side === (side0 > 0 ? 1 : -1) ? 0 : 1.5) + Math.abs(dy) * 0.1; if (!best || cost < best.cost) best = { cost, b, side, dy };
+      }
+      if (best && best.cost < 14) { boxes.push(best.b); lab += `<text x="${(px + best.side * 6).toFixed(1)}" y="${(py + best.dy + F * 0.35).toFixed(1)}" text-anchor="${best.side > 0 ? 'start' : 'end'}" style="font-size:${F}px;stroke-width:3px">${n}</text>`; }
+    }
+    const [sx, sy] = tf(T.x[0], T.y[0]);
+    svg.setAttribute('viewBox', `0 0 ${W} ${H.toFixed(0)}`);
+    svg.innerHTML = `<path d="${d}" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="7" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/><rect x="${(sx - 5).toFixed(1)}" y="${(sy - 1.5).toFixed(1)}" width="10" height="3" fill="#e10600"/>${lab}`;
+  }
 }
 
 // ---------- HUD ----------
@@ -1696,7 +1717,7 @@ function screenEffects() {
 
 function tick(dt) {
   // edges
-  if (G.state === 'replay') { if (input.take('pause')) exitReplay(); input.take('cam') && (G.rp.st.mode = nextMode(G.rp.st.mode), G.rp.st.pos = null); replayTick(dt); return; }
+  if (G.state === 'replay') { if (input.take('pause')) exitReplay(); input.take('cam') && $('rpCam').onclick(); replayTick(dt); return; }
   if (input.take('pause')) { if (G.state === 'race' || G.state === 'countdown' || G.state === 'finishing') pauseGame(); else if (G.state === 'paused') resumeGame(); }
   if (input.take('cam')) cycleCam();
   if (G.state === 'menu') {
@@ -1936,7 +1957,7 @@ let pod = null;
 function podium(top) {
   const cs = top.map((e) => ({ name: e.name, color: e.me ? S.color : e.ai.color, color2: e.me ? S.color2 : '#f2f2ee', me: e.me }));
   pod = makePodium(cs, 'PODIUM', TRACK.full); const s = T.L - 34, sp = sample(T, s), d = (T.wr[sp.i] - T.wl[sp.i]) / 2; const x = sp.x + sp.nx * d, y = sp.y + sp.ny * d;
-  pod.position.set(x, worldHeight(T, x, -y) - 0.02, -y); pod.rotation.y = sp.hd - Math.PI / 2; pod.visible = true;
+  pod.position.set(x, worldHeight(T, x, y) - 0.02, -y); pod.rotation.y = sp.hd - Math.PI / 2; pod.visible = true;
   for (const m of meshes) { m.mesh.visible = false; m.blob.visible = false; } for (const c of crews) c.visible = false;
   // the three cars, parked behind the steps
   top.forEach((e, k) => { const m = e.me ? playerMesh : e.ai.mesh, off = [0, -4.2, 4.2][k], q = sample(T, s + 7.5 + (k ? 1.6 : 0)); const px = q.x + q.nx * (d + off), py = q.y + q.ny * (d + off), rp = roadPose(px, py, q.hd + Math.PI, -1); m.mesh.visible = m.blob.visible = true; poseMesh(m, px, py, q.hd + Math.PI, rp.z, { roadPitch: rp.roadPitch, roadRoll: rp.roadRoll, delta: 0.3, pitch: 0, roll: 0, heave: 0, brake: false }); });
@@ -2076,7 +2097,7 @@ function updReplayUI() {
 $('rpPlay').onclick = () => { const rp = G.rp; if (!rp) return; if (!rp.play && rp.t >= G.rec.t1 - 0.05) rp.t = G.rec.t0; rp.play = !rp.play; updReplayUI(); };
 $('rpBack').onclick = () => { const rp = G.rp; if (rp) { rp.t = Math.max(G.rec.t0, rp.t - 10); rp.st.cam = null; } };
 $('rpSpeed').onclick = () => { const rp = G.rp; if (!rp) return; rp.speed = rp.speed === 1 ? 2 : rp.speed === 2 ? 4 : rp.speed === 4 ? 0.25 : 1; updReplayUI(); };
-$('rpCam').onclick = () => { const rp = G.rp; if (!rp) return; rp.st.mode = nextMode(rp.st.mode); rp.st.pos = null; rp.st.cam = null; updReplayUI(); };
+$('rpCam').onclick = () => { const rp = G.rp; if (!rp) return; rp.st.mode = nextMode(rp.st.mode); rp.st.pos = null; rp.st.cam = null; rp.st.look = null; rp.st.fovS = null; rp.st.dk = undefined; updReplayUI(); };
 const rpCar = (d) => { const rp = G.rp; if (!rp) return; rp.follow = (rp.follow + d + rp.slots.length) % rp.slots.length; rp.st.cam = null; rp.st.pos = null; rp.st.look = null; updReplayUI(); };
 $('rpPrev').onclick = () => rpCar(-1);
 $('rpNext').onclick = () => rpCar(1);
@@ -2598,6 +2619,7 @@ function boot() {
   $('loading').hidden = true;
   window.__booted = true;
   window.__g = { vpOf: (c) => vpOf(carById(c)), packGhost, unpackGhost, com, eng, pauseGame, ON, dyn, frame, GUIDE, input, S, applySettings, calDone, scene, camera, T, renderer, world, G, tick, get player() { return player; }, get ais() { return ais; }, get playerMesh() { return playerMesh; }, get cockpit() { return cockpit; }, audio, fx, RC, get E0() { return E0; }, dailyFor, packGhost, unpackGhost, dayKey,
+    TVCAMS, podTest: () => { showOnly('podium'); podium(standings().slice(0, 3)); },
     forceSC: (k = 3) => { const a = ais[k]; retire(a, 'test'); const allC = [player, ...ais.map((x) => x.car)]; RC.deploy(a.ent, { order: standings().map((e) => e.ent), cars: allC }); } };
   { const r = store.get('resume', null); if (r && String(r).startsWith('event:')) { store.set('resume', null); renderEvents(); $('events').hidden = false; const b = $('evList').querySelector(`[data-ev="${String(r).slice(6)}"]`); if (b) b.closest('.row2').scrollIntoView({ block: 'center' }); }
     if (r === 'online') store.set('resume', null);
